@@ -16,7 +16,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { styles } from '../styles';
-import PayPalDonateModal from '../components/PayPalDonateModal';
+import KofiDonateModal from '../components/KofiDonateModal';
 
 const STORAGE_KEY = '@korean_notes_data';
 
@@ -81,8 +81,8 @@ export default function HomeScreen() {
     if (lower.includes('network') || lower.includes('fetch') || lower.includes('failed to fetch')) {
       return 'No pudimos conectarnos a la red. Por favor, revisa tu conexión a internet e inténtalo nuevamente.';
     }
-    if (lower.includes('rate limit') || lower.includes('429')) {
-      return 'El servicio está procesando muchas solicitudes. Espera unos segundos e inténtalo de nuevo.';
+    if (lower.includes('rate limit') || lower.includes('429') || lower.includes('tokens')) {
+      return 'El servicio alcanzó el límite de tokens por minuto. Espera unos segundos e inténtalo de nuevo.';
     }
     return 'No pudimos procesar tu nota en este momento. Por favor, inténtalo de nuevo en unos instantes.';
   };
@@ -107,29 +107,18 @@ export default function HomeScreen() {
     setLoading(true);
     Keyboard.dismiss();
 
-    const prompt = `
-      Analiza la siguiente palabra, frase o nota de coreano: "${cleanInput}".
-      Clasifícala en una categoría temática adecuada en Español (por ejemplo: Comida, Verbos, Saludos, Viajes, Gramática, etc.).
-      Asigna también un único emoji representativo para ese tema (por ejemplo 👋 para Saludos, 🍔 para Comida). Si no hay un emoji claro, déjalo en blanco.
-      Para la "pronunciacion", redacta una guía completa, ordenada y estructurada que incluya obligatoriamente:
-1. La romanización y pronunciación de la palabra principal de forma fluida y continua entre paréntesis.
-2. La romanización y pronunciación de la oración o frase de ejemplo completa de forma fluida y continua entre paréntesis.
-3. Breves tips de fonética, reglas de 받침 (batchim) o aclaraciones útiles si aplican.
-      Escríbelo de forma muy clara indicando a qué corresponde cada una.
+    const prompt = `Analiza "${cleanInput}" en coreano y responde SOLO en JSON plano (sin markdown):
+{
+  "tema": "Categoría en español (ej. Saludos, Comida, Verbos)",
+  "emoji": "1 emoji del tema o vacío",
+  "palabraCoreana": "Palabra o frase en hangul",
+  "significado": "Traducción al español",
+  "fraseEjemplo": "Ejemplo corto en hangul",
+  "significadoFrase": "Traducción del ejemplo al español",
+  "pronunciacion": "1. Palabra: (romanización / pronunciación). 2. Frase: (romanización / pronunciación). 3. Tips breves de batchim/fonética."
+}`;
 
-      Devuelve la respuesta estrictamente en formato JSON plano con las siguientes llaves exactas y sin texto adicional ni bloques de código markdown:
-      {
-        "tema": "Nombre del tema",
-        "emoji": "Emoji representativo o vacío",
-        "palabraCoreana": "La palabra o frase en hangul (coreano)",
-        "significado": "Significado en español",
-        "fraseEjemplo": "Oración corta de ejemplo en coreano usando la palabra",
-        "significadoFrase": "Traducción de la frase al español",
-        "pronunciacion": "Guía detallada explicando la romanización y pronunciación tanto de la palabra como de la frase de ejemplo"
-      }
-    `;
-
-    const maxRetries = 6;
+    const maxRetries = 3;
     let attempt = 0;
     let success = false;
     let lastError: any = null;
@@ -149,12 +138,12 @@ export default function HomeScreen() {
             messages: [
               {
                 role: 'system',
-                content:
-                  'Eres un asistente experto en coreano que responde únicamente en formato JSON plano sin bloques de código adicionales.',
+                content: 'Responde únicamente con JSON plano válido, breve y sin markdown.',
               },
               { role: 'user', content: prompt },
             ],
             response_format: { type: 'json_object' },
+            max_tokens: 450,
             temperature: 0.3,
           }),
         });
@@ -202,13 +191,13 @@ export default function HomeScreen() {
         console.warn(`Intento ${attempt} fallido en Korean-Notes. Reintentando...`);
 
         if (attempt < maxRetries) {
-          await new Promise((resolve) => setTimeout(resolve, 1000));
+          await new Promise((resolve) => setTimeout(resolve, 1200));
         }
       }
     }
 
     if (!success) {
-      console.error('Error tras 6 intentos:', lastError);
+      console.error('Error tras reintentos:', lastError);
       const friendlyMsg = getFriendlyErrorMessage(lastError?.message || '');
       showAlert('¡Ups!', friendlyMsg, 'error');
     }
@@ -221,6 +210,39 @@ export default function HomeScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={styles.container}
     >
+      {/* Botón grande y llamativo en la esquina superior derecha */}
+      <View
+        style={{
+          position: 'absolute',
+          top: Platform.OS === 'ios' ? 54 : 36,
+          right: 20,
+          zIndex: 20,
+        }}
+      >
+        <TouchableOpacity
+          onPress={() => setDonateModalVisible(true)}
+          activeOpacity={0.85}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: '#FF5E5B',
+            paddingHorizontal: 18,
+            paddingVertical: 11,
+            borderRadius: 14,
+            shadowColor: '#FF5E5B',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.4,
+            shadowRadius: 8,
+            elevation: 7,
+          }}
+        >
+          <Text style={{ fontSize: 17, marginRight: 6 }}>☕</Text>
+          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15, letterSpacing: 0.3 }}>
+            Apoyar
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
@@ -228,25 +250,6 @@ export default function HomeScreen() {
         >
           <View style={styles.inner}>
             <Text style={styles.title}>Korean Notes 🇰🇷</Text>
-
-            <TouchableOpacity
-              onPress={() => setDonateModalVisible(true)}
-              style={{
-                alignSelf: 'center',
-                backgroundColor: '#181818',
-                borderWidth: 1,
-                borderColor: '#333',
-                paddingHorizontal: 14,
-                paddingVertical: 6,
-                borderRadius: 20,
-                marginTop: 6,
-                marginBottom: 10,
-              }}
-            >
-              <Text style={{ color: '#2ecc71', fontWeight: 'bold', fontSize: 13 }}>
-                ☕ Apoyar
-              </Text>
-            </TouchableOpacity>
 
             <Text style={styles.subtitle}>
               Escribe una palabra, verbo o frase en coreano. La IA la clasificará automáticamente en tu
@@ -287,13 +290,13 @@ export default function HomeScreen() {
         </ScrollView>
       </TouchableWithoutFeedback>
 
-      <PayPalDonateModal
+      <KofiDonateModal
         visible={donateModalVisible}
         onClose={() => setDonateModalVisible(false)}
-        onSuccessThanks={(amount) =>
+        onSuccessThanks={() =>
           showAlert(
             '¡Muchas gracias! 🎉',
-            `¡Gracias por apoyar Korean Notes con tu aporte de $${amount}!`,
+            '¡Gracias por apoyar Korean Notes en Ko-fi!',
             'success'
           )
         }
